@@ -27,7 +27,7 @@ export const TIMELINE_ITEMS: TimelineItem[] = [
     id: "science-pendaftaran",
     track: "science",
     title: "Pendaftaran",
-    dateLines: ["16 November 2026", "s/d", "03 Januari 2027"],
+    dateLines: ["16 November 2026", "s/d", "02 Januari 2027"],
     mascot: `${MASCOT_DIR}/maskot-3.png`,
     desktop: { row: 1, x: 90 },
   },

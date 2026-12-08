@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { authHeaders } from "../../../lib/registration";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 
 type Step = 1 | 2 | 3;
 
-const REGISTRATION_FEE = 150000;
+const REGISTRATION_FEE = 200000;
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001";
 
 const steps = [
@@ -134,7 +135,7 @@ export default function FutsalRegistrationPage() {
         `${API_BASE_URL}/registrations/futsal`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({
             teamName: `Tim ${school.trim()}`,
             school: school.trim(),
@@ -187,11 +188,7 @@ export default function FutsalRegistrationPage() {
         return;
       }
 
-      router.push(
-        `/payment?registrationId=${encodeURIComponent(
-          String(data.registrationId)
-        )}&success=true`
-      );
+      router.push("/dashboard?baru=1");
     } catch (error) {
       console.error(error);
 
@@ -805,7 +802,7 @@ export default function FutsalRegistrationPage() {
                     <span style={{ fontSize: 14 }}>
                       ♙ &nbsp; REKENING RESMI PANITIA ARMASO:
                     </span>
-                    <span>Rp150.000 (1 Tim)</span>
+                    <span>Rp200.000 (1 Tim)</span>
                   </div>
 
                   <div
@@ -822,7 +819,7 @@ export default function FutsalRegistrationPage() {
                     }}
                   >
                     <span>
-                      Bank Syariah Indonesia (BSI):
+                      Bank Rakyat Indonesia (BRI):
                       3846-01-045309-53-9
                     </span>
                     <strong>
@@ -999,7 +996,7 @@ export default function FutsalRegistrationPage() {
                     <span style={{ fontSize: 14 }}>
                       ♙ &nbsp; REKENING RESMI PANITIA ARMASO:
                     </span>
-                    <span>Rp150.000 (1 Tim)</span>
+                    <span>Rp200.000 (1 Tim)</span>
                   </div>
 
                   <div
@@ -1016,7 +1013,7 @@ export default function FutsalRegistrationPage() {
                     }}
                   >
                     <span>
-                      Bank Syariah Indonesia (BSI):
+                      Bank Rakyat Indonesia (BRI):
                       3846-01-045309-53-9
                     </span>
                     <strong>

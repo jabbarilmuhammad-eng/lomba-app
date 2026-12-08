@@ -1,17 +1,33 @@
-
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 
+// Taruh di .env.local:
+// NEXT_PUBLIC_API_URL=https://lomba-app-production.up.railway.app
+const API_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "http://localhost:3001";
+
+// Nomor WhatsApp panitia untuk reset password. Format internasional tanpa "+" atau spasi,
+// misal "6281234567890". Kalau dikosongkan, hanya tulisan tanpa tautan yang tampil.
+const WA_PANITIA = "6282329700189";
+
 export default function LoginPage() {
   const router = useRouter();
+
+  const [nextQuery, setNextQuery] = useState("");
+  useEffect(() => {
+    const n = new URLSearchParams(window.location.search).get("next");
+    if (n && n.startsWith("/")) setNextQuery("?next=" + encodeURIComponent(n));
+  }, []);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,36 +35,57 @@ export default function LoginPage() {
     if (loading) return;
 
     setLoading(true);
+    setError(null);
 
     try {
-      const response = await fetch(
-        "https://lomba-app-production.up.railway.app/api/auth/login",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            email,
-            password,
-          }),
-        }
-      );
+      const response = await fetch(`${API_URL}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+            Accept: "application/json",
+        },
+        // Kalau backend pakai cookie httpOnly, aktifkan baris ini
+        // (backend juga harus set CORS credentials + origin yang spesifik):
+        // credentials: "include",
+        body: JSON.stringify({
+          email,
+          password,
+        }),
+      });
 
-      const data = await response.json();
-
-      console.log("Status:", response.status);
-      console.log("Response:", data);
-
-      if (response.ok) {
-        alert("Login berhasil!");
-        router.push("/dashboard");
-      } else {
-        alert(data.message || "Login gagal!");
+      // Server bisa balikin HTML (misal 502), jadi parsing dibuat aman
+      let data: any = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
       }
-    } catch (error) {
-      console.error(error);
-      alert("Gagal menghubungi backend!");
+
+      if (!response.ok) {
+        setError(
+          data?.message ||
+            (response.status >= 500
+              ? "Server sedang bermasalah. Coba lagi beberapa saat."
+              : "Email atau password salah.")
+        );
+        return;
+      }
+
+      // Simpan token kalau backend mengirimnya lewat body.
+      // Sesuaikan nama field-nya dengan response backend kamu.
+      const token = data?.token ?? data?.data?.token ?? data?.accessToken;
+      if (token) {
+        try {
+          localStorage.setItem("token", token);
+        } catch {
+          // localStorage bisa diblokir (mode privat, dll.)
+        }
+      }
+
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(next && next.startsWith("/") ? next : "/dashboard");
+    } catch {
+      setError("Tidak bisa terhubung ke server. Periksa koneksi internetmu.");
     } finally {
       setLoading(false);
     }
@@ -120,10 +157,6 @@ export default function LoginPage() {
             <div className="h-2 w-2 rotate-45 border border-[#ffb206]" />
             <div className="h-px w-20 bg-[#ffb206]/30" />
           </div>
-
-          <p className="mt-5 font-poppins text-xs uppercase tracking-[0.25em] text-[#a98a6a]">
-            Classic & Majestic Egyptian Theme
-          </p>
         </div>
 
         {/* FOOTER */}
@@ -185,6 +218,16 @@ export default function LoginPage() {
           {/* LOGIN FORM */}
           <form onSubmit={handleLogin} className="space-y-6">
 
+            {/* ERROR */}
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-red-400/40 bg-red-500/10 px-5 py-3 font-poppins text-sm text-red-200"
+              >
+                {error}
+              </div>
+            )}
+
             {/* EMAIL */}
             <div>
               <label
@@ -194,18 +237,16 @@ export default function LoginPage() {
                 Email
               </label>
 
-              <div className="relative">
-                <input
-                  id="email"
-                  type="email"
-                  placeholder="nama@email.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoComplete="email"
-                  className="w-full rounded-xl border border-[#ffb206]/20 bg-[#2b1205] px-5 py-4 font-poppins text-sm text-white outline-none transition placeholder:text-[#8e735a] hover:border-[#ffb206]/40 focus:border-[#ffb206] focus:ring-2 focus:ring-[#ffb206]/10"
-                />
-              </div>
+              <input
+                id="email"
+                type="email"
+                placeholder="nama@email.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+                className="w-full rounded-xl border border-[#ffb206]/20 bg-[#2b1205] px-5 py-4 font-poppins text-sm text-white outline-none transition placeholder:text-[#8e735a] hover:border-[#ffb206]/40 focus:border-[#ffb206] focus:ring-2 focus:ring-[#ffb206]/10"
+              />
             </div>
 
             {/* PASSWORD */}
@@ -229,11 +270,32 @@ export default function LoginPage() {
               />
             </div>
 
+            {/* LUPA PASSWORD */}
+            <p className="-mt-2 text-right font-poppins text-xs text-[#9e8062]">
+              Lupa password?{" "}
+              {WA_PANITIA ? (
+                <a
+                  href={`https://wa.me/${WA_PANITIA}?text=${encodeURIComponent(
+                    `Halo panitia ARMASO, saya lupa password akun peserta.${email ? ` Email saya: ${email}` : ""}`,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#ffb206] transition hover:text-[#ffd16b] hover:underline"
+                >
+                  Hubungi panitia
+                </a>
+              ) : (
+                <span className="font-semibold text-[#ffb206]">
+                  Hubungi panitia
+                </span>
+              )}
+            </p>
+
             {/* LOGIN BUTTON */}
             <button
               type="submit"
               disabled={loading}
-              className="group relative w-full overflow-hidden rounded-xl bg-[#ffb206] px-6 py-4 font-poppins text-sm font-black uppercase tracking-[0.15em] text-[#1c0a00] transition duration-300 hover:-translate-y-1 hover:bg-[#ffc43d] hover:shadow-[0_8px_30px_rgba(255,178,6,0.2)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+              className="group relative w-full overflow-hidden rounded-xl bg-[#ffb206] px-6 py-4 font-poppins text-sm font-black uppercase tracking-[0.15em] text-[#1c0a00] transition duration-300 hover:-translate-y-1 hover:bg-[#ffc43d] hover:shadow-[0_8px_30px_rgba(255,178,6,0.2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffd16b] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className="relative z-10">
                 {loading ? "Memproses..." : "Login to Account"}
@@ -246,7 +308,7 @@ export default function LoginPage() {
             <p className="font-poppins text-sm text-[#bda58c]">
               Belum memiliki akun?
               <Link
-                href="/register"
+                href={`/signup${nextQuery}`}
                 className="ml-2 font-bold text-[#ffb206] transition hover:text-[#ffd16b] hover:underline"
               >
                 Daftar Sekarang

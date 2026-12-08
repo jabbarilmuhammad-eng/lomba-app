@@ -21,7 +21,7 @@ export default function HomePapanInfo() {
             <p className="font-poppins font-bold text-[clamp(16px,1.3vw,20px)] text-[#efbb52] leading-snug">
               Olimpiade Rp 35k
               <br />
-              Futsal Rp 150k
+              Futsal Rp 200k
             </p>
           </div>
 

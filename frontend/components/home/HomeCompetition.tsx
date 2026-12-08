@@ -68,7 +68,7 @@ export default function HomeCompetition() {
   return (
     <section
       id="kompetisi"
-      className="relative overflow-hidden px-4 pb-20 md:pb-28"
+      className="relative scroll-mt-24 overflow-hidden px-4 pb-20 md:pb-28"
       style={{
         background: "linear-gradient(to bottom, #531901 0%, #7a2800 15%, #c68e76 55%, #ffc8af 100%)",
       }}

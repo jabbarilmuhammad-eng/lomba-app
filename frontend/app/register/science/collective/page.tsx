@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { authHeaders, redirectToLogin } from "../../../../lib/registration";
 import { useRouter } from "next/navigation";
 
 import { Fragment, useMemo, useRef, useState } from "react";
@@ -18,6 +19,7 @@ type Participant = {
 };
 
 const PRICE_PER_STUDENT = 35_000;
+const MIN_PARTICIPANTS = 2; // minimal peserta agar form bisa dikirim
 const MAX_PAID_STUDENTS = 10;
 const MAX_PARTICIPANTS = 11;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -136,9 +138,14 @@ export default function KolektifRegistrationPage() {
   const [officialName, setOfficialName] = useState("");
   const [officialPhone, setOfficialPhone] = useState("");
   const [school, setSchool] = useState("");
-  const [participants, setParticipants] = useState<Participant[]>([
-    { id: 1, name: "", subject: "" },
-  ]);
+  // Mulai dengan 10 baris kosong (sesuai jumlah minimal peserta)
+  const [participants, setParticipants] = useState<Participant[]>(() =>
+    Array.from({ length: MIN_PARTICIPANTS }, (_, index) => ({
+      id: index + 1,
+      name: "",
+      subject: "" as const,
+    })),
+  );
   const [paymentProof, setPaymentProof] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -175,7 +182,8 @@ export default function KolektifRegistrationPage() {
   };
 
   const removeParticipant = (id: number) => {
-    if (participants.length <= 1) return;
+    // Jumlah peserta tidak boleh kurang dari minimal
+    if (participants.length <= MIN_PARTICIPANTS) return;
     setParticipants((current) => current.filter((item) => item.id !== id));
   };
 
@@ -200,6 +208,11 @@ export default function KolektifRegistrationPage() {
   };
 
   const goToPayment = () => {
+    if (participants.length < MIN_PARTICIPANTS) {
+      alert(`Pendaftaran kolektif minimal ${MIN_PARTICIPANTS} peserta.`);
+      return;
+    }
+
     const invalidParticipant = participants.find(
       (participant) => !participant.name.trim() || !participant.subject,
     );
@@ -251,6 +264,12 @@ export default function KolektifRegistrationPage() {
 
     if (isSubmitting) return;
 
+    // Pengaman terakhir: jumlah peserta harus memenuhi minimal
+    if (participants.length < MIN_PARTICIPANTS) {
+      setSubmitError(`Pendaftaran kolektif minimal ${MIN_PARTICIPANTS} peserta.`);
+      return;
+    }
+
     if (!paymentProof) {
       setSubmitError("Unggah bukti pembayaran terlebih dahulu.");
       return;
@@ -270,7 +289,7 @@ export default function KolektifRegistrationPage() {
         `${API_BASE_URL}${REGISTRATION_ENDPOINT}`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({
             type: "COLLECTIVE",
             whatsapp,
@@ -282,6 +301,12 @@ export default function KolektifRegistrationPage() {
           }),
         },
       );
+
+      // Token hilang / kedaluwarsa: hapus token lalu kembali ke login
+      if (response.status === 401) {
+        redirectToLogin();
+        return;
+      }
 
       const data = await response.json().catch(() => ({}));
 
@@ -319,7 +344,7 @@ export default function KolektifRegistrationPage() {
         return;
       }
 
-      router.push(`/payment?registrationId=${id}&success=true`);
+      router.push("/dashboard?baru=1");
     } catch (err) {
       console.error(err);
 
@@ -577,7 +602,7 @@ export default function KolektifRegistrationPage() {
                 >
                   ♙ &nbsp; DAFTARKAN 10 PESERTA BERBAYAR UNTUK MENDAPATKAN 1 SLOT GRATIS!
                   <div style={{ color: "#ddd", fontWeight: 500, marginTop: 5 }}>
-                    Maksimal 11 peserta dalam satu pendaftaran kolektif.
+                    Pendaftaran kolektif minimal {MIN_PARTICIPANTS} dan maksimal {MAX_PARTICIPANTS} peserta.
                   </div>
                 </div>
 
@@ -587,7 +612,7 @@ export default function KolektifRegistrationPage() {
                       <h2 style={{ color: "#ffb400", fontSize: 15, margin: 0, fontWeight: 900 }}>
                         PESERTA {index + 1}
                       </h2>
-                      {participants.length > 1 && (
+                      {participants.length > MIN_PARTICIPANTS && (
                         <button type="button" onClick={() => removeParticipant(participant.id)} style={{ ...secondaryButtonStyle, color: "#ff8c68", borderColor: "#ff8c68", fontSize: 10 }}>
                           HAPUS
                         </button>
@@ -641,7 +666,19 @@ export default function KolektifRegistrationPage() {
                 </div>
 
                 <div style={{ borderTop: "1px solid #b98200", paddingTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
-                  <button type="button" onClick={goToPayment} className="futsal-btn-primary" style={primaryButtonStyle}>LANJUT</button>
+                  <button
+                    type="button"
+                    onClick={goToPayment}
+                    disabled={participants.length < MIN_PARTICIPANTS}
+                    className="futsal-btn-primary"
+                    style={{
+                      ...primaryButtonStyle,
+                      opacity: participants.length < MIN_PARTICIPANTS ? 0.5 : 1,
+                      cursor: participants.length < MIN_PARTICIPANTS ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    LANJUT
+                  </button>
                   <button type="button" onClick={() => changeStep(1)} className="futsal-btn-secondary" style={secondaryButtonStyle}>KEMBALI</button>
                 </div>
               </div>
@@ -649,13 +686,13 @@ export default function KolektifRegistrationPage() {
 
             {step === 3 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <section style={{...sectionStyle, padding: "14px 16px", border: "1px solid #ffb400",borderRadius: 12,}}>
+                <section style={{ ...sectionStyle, padding: "14px 16px", border: "1px solid #ffb400", borderRadius: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                     <strong style={{ color: "#ffb400", fontSize: 12 }}>♙ &nbsp; REKENING RESMI PANITIA ARMASO:</strong>
                     <strong style={{ color: "#ffb400", fontSize: 12 }}>{formatRupiah(paymentSummary.amount)} ({paymentSummary.registered} peserta terdaftar)</strong>
                   </div>
                   <div style={{ color: "#ddd", fontSize: 12, marginTop: 12 }}>
-                    Bank Syariah Indonesia (BSI): 3846-01-045309-53-9
+                    Bank Rakyat Indonesia (BRI): 3846-01-045309-53-9
                   </div>
                   <strong style={{ display: "block", color: "#ddd", fontSize: 11, marginTop: 7 }}>
                     PANITIA ARMASO 2027 (Rafi Aziz)
@@ -717,7 +754,7 @@ export default function KolektifRegistrationPage() {
 
             {step === 4 && (
               <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-                <section style={{...sectionStyle,padding: "14px 16px",border: "1px solid #ffb400",borderRadius: 12,}}>
+                <section style={{ ...sectionStyle, padding: "14px 16px", border: "1px solid #ffb400", borderRadius: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                     <strong style={{ color: "#ffb400", fontSize: 12 }}>♙ &nbsp; REKENING RESMI PANITIA ARMASO:</strong>
                     <strong style={{ color: "#ffb400", fontSize: 12 }}>{formatRupiah(paymentSummary.amount)}</strong>

@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { authHeaders } from "../../../../../lib/registration";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
     ChangeEvent,
@@ -161,7 +162,102 @@ export default function IndividualRegistrationPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState("");
 
+    // Pemeriksaan pendaftaran sebelumnya milik akun yang sedang login.
+    const [isCheckingAccount, setIsCheckingAccount] = useState(true);
+    const [accountCheckError, setAccountCheckError] = useState("");
+    const [registrationBlockReason, setRegistrationBlockReason] = useState("");
+    const [hasPreviousSelfRegistration, setHasPreviousSelfRegistration] = useState(false);
+
     const totalPayment = PRICE_PER_STUDENT;
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const checkPreviousRegistrations = async () => {
+            setIsCheckingAccount(true);
+            setAccountCheckError("");
+            setRegistrationBlockReason("");
+
+            try {
+                const response = await fetchWithTimeout(`${API_BASE_URL}/me/registrations`, {
+                    method: "GET",
+                    headers: { ...authHeaders() },
+                    cache: "no-store",
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.message || "Gagal memeriksa data pendaftaran akun.");
+                }
+
+                const result = await response.json();
+                const registrations = Array.isArray(result)
+                    ? result
+                    : Array.isArray(result?.data)
+                        ? result.data
+                        : [];
+
+                if (cancelled) return;
+
+                // REJECTED tidak memakai slot dan tidak menghalangi pendaftaran ulang.
+                const activeRegistrations = registrations.filter((registration: any) =>
+                    registration?.payment?.status?.toUpperCase() !== "REJECTED"
+                );
+                const activeScience = activeRegistrations.filter((registration: any) =>
+                    ["SELF", "COLLECTIVE"].includes(String(registration?.type ?? "").toUpperCase())
+                );
+                const activeSelf = activeScience.filter((registration: any) =>
+                    String(registration?.type ?? "").toUpperCase() === "SELF"
+                );
+                const hasCollective = activeScience.some((registration: any) =>
+                    String(registration?.type ?? "").toUpperCase() === "COLLECTIVE"
+                );
+
+                // Isi biodata dari pendaftaran SELF sebelumnya, termasuk jika sebelumnya ditolak.
+                const previousSelf = registrations.find((registration: any) =>
+                    String(registration?.type ?? "").toUpperCase() === "SELF"
+                );
+                const previousParticipant = previousSelf?.participants?.[0];
+
+                if (previousSelf) {
+                    setParticipantName(previousParticipant?.fullName ?? previousSelf?.name ?? "");
+                    setSchool(previousParticipant?.school ?? previousSelf?.school ?? "");
+                    setParticipantPhone(previousSelf?.whatsapp ?? "");
+                }
+
+                setHasPreviousSelfRegistration(activeSelf.length > 0);
+
+                const selectedField = (
+                    new URLSearchParams(window.location.search).get("mapel") ?? ""
+                ).toUpperCase();
+
+                if (hasCollective) {
+                    setRegistrationBlockReason("Akun ini sudah terdaftar secara kolektif. Akun kolektif tidak dapat menambah pendaftaran mandiri.");
+                } else if (activeSelf.length >= 2) {
+                    setRegistrationBlockReason("Akun ini sudah mencapai batas maksimal 2 cabang Olimpiade Sains.");
+                } else if (activeSelf.some((registration: any) =>
+                    registration?.participants?.some((participant: any) =>
+                        String(participant?.field ?? "").toUpperCase() === selectedField
+                    )
+                )) {
+                    setRegistrationBlockReason("Kamu sudah terdaftar pada cabang yang dipilih. Silakan pilih cabang lain.");
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setAccountCheckError(
+                        error instanceof Error
+                            ? error.message
+                            : "Tidak dapat memeriksa pendaftaran sebelumnya."
+                    );
+                }
+            } finally {
+                if (!cancelled) setIsCheckingAccount(false);
+            }
+        };
+
+        checkPreviousRegistrations();
+        return () => { cancelled = true; };
+    }, []);
 
     const scrollToTop = () => {
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -174,6 +270,21 @@ export default function IndividualRegistrationPage() {
     };
 
     const goToPayment = () => {
+        if (isCheckingAccount) {
+            alert("Sedang memeriksa data pendaftaran akun. Tunggu sebentar.");
+            return;
+        }
+
+        if (accountCheckError) {
+            alert("Data pendaftaran akun belum berhasil diperiksa. Muat ulang halaman atau coba lagi.");
+            return;
+        }
+
+        if (registrationBlockReason) {
+            alert(registrationBlockReason);
+            return;
+        }
+
         if (
             !participantName.trim() ||
             !school.trim() ||
@@ -230,6 +341,11 @@ export default function IndividualRegistrationPage() {
 
         if (isSubmitting) return;
 
+        if (isCheckingAccount || accountCheckError || registrationBlockReason) {
+            setSubmitError(registrationBlockReason || accountCheckError || "Tunggu pemeriksaan akun selesai.");
+            return;
+        }
+
         if (!paymentProof) {
             setSubmitError("Unggah bukti pembayaran terlebih dahulu.");
             return;
@@ -256,7 +372,7 @@ export default function IndividualRegistrationPage() {
                 `${API_BASE_URL}${REGISTRATION_ENDPOINT}`,
                 {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: { "Content-Type": "application/json", ...authHeaders() },
                     body: JSON.stringify({
                         type: "SELF",
                         whatsapp: participantPhone.trim(),
@@ -300,7 +416,7 @@ export default function IndividualRegistrationPage() {
                 return;
             }
 
-            router.push(`/payment?registrationId=${id}&success=true`);
+            router.push("/dashboard?baru=1");
         } catch (err) {
             // Timeout/abort sudah ditangani dengan pesan di layar, jadi tidak
             // dikirim ke console.error supaya overlay error Next.js tidak muncul.
@@ -401,6 +517,31 @@ export default function IndividualRegistrationPage() {
                 >
                     PENDAFTARAN OLIMPIADE SAINS MANDIRI
                 </div>
+
+                {/* STATUS PEMERIKSAAN AKUN */}
+                {(isCheckingAccount || accountCheckError || registrationBlockReason || hasPreviousSelfRegistration) && (
+                    <div
+                        role="status"
+                        style={{
+                            width: "min(100%, 700px)",
+                            alignSelf: "center",
+                            boxSizing: "border-box",
+                            background: "#080808",
+                            border: `1.5px solid ${registrationBlockReason || accountCheckError ? "#ff5555" : "#ffb400"}`,
+                            borderRadius: 16,
+                            padding: "12px 16px",
+                            color: registrationBlockReason || accountCheckError ? "#ff7777" : "#ffb400",
+                            fontSize: 12,
+                            lineHeight: 1.6,
+                        }}
+                    >
+                        {isCheckingAccount && "Memeriksa pendaftaran akun..."}
+                        {!isCheckingAccount && accountCheckError && accountCheckError}
+                        {!isCheckingAccount && registrationBlockReason && registrationBlockReason}
+                        {!isCheckingAccount && !accountCheckError && !registrationBlockReason && hasPreviousSelfRegistration &&
+                            "Biodata diisi otomatis dari pendaftaran sebelumnya. Kamu hanya perlu memilih cabang yang berbeda."}
+                    </div>
+                )}
 
                 {/* INFORMATION BANNER */}
                 <div
@@ -593,6 +734,7 @@ export default function IndividualRegistrationPage() {
                                     onChange={(event) =>
                                         setParticipantName(event.target.value)
                                     }
+                                    readOnly={hasPreviousSelfRegistration}
                                     autoComplete="name"
                                     maxLength={100}
                                     required
@@ -625,6 +767,7 @@ export default function IndividualRegistrationPage() {
                                     id="school"
                                     value={school}
                                     onChange={(event) => setSchool(event.target.value)}
+                                    readOnly={hasPreviousSelfRegistration}
                                     placeholder=""
                                     autoComplete="organization"
                                     maxLength={150}
@@ -661,6 +804,7 @@ export default function IndividualRegistrationPage() {
                                     onChange={(event) =>
                                         setParticipantPhone(event.target.value)
                                     }
+                                    readOnly={hasPreviousSelfRegistration}
                                     autoComplete="tel"
                                     placeholder="081234567890"
                                     required
@@ -690,10 +834,15 @@ export default function IndividualRegistrationPage() {
                             >
                                 <button
                                     type="submit"
+                                    disabled={isCheckingAccount || Boolean(accountCheckError) || Boolean(registrationBlockReason)}
                                     className="futsal-btn-primary"
-                                    style={primaryButtonStyle}
+                                    style={{
+                                        ...primaryButtonStyle,
+                                        opacity: isCheckingAccount || accountCheckError || registrationBlockReason ? 0.55 : 1,
+                                        cursor: isCheckingAccount || accountCheckError || registrationBlockReason ? "not-allowed" : "pointer",
+                                    }}
                                 >
-                                    LANJUT
+                                    {isCheckingAccount ? "MEMERIKSA AKUN..." : "LANJUT"}
                                 </button>
                             </div>
                         </form>
@@ -752,7 +901,7 @@ export default function IndividualRegistrationPage() {
                                         marginTop: 10,
                                     }}
                                 >
-                                    <span>Bank Syariah Indonesia (BSI): {ACCOUNT_NUMBER}</span>
+                                    <span>Bank Rakyat Indonesia (BRI): {ACCOUNT_NUMBER}</span>
                                     <strong>{ACCOUNT_OWNER}</strong>
                                 </div>
                             </section>
@@ -982,7 +1131,7 @@ export default function IndividualRegistrationPage() {
                                         lineHeight: 1.7,
                                     }}
                                 >
-                                    Bank Syariah Indonesia (BSI): {ACCOUNT_NUMBER}
+                                    Bank Rakyat Indonesia (BRI): {ACCOUNT_NUMBER}
                                 </div>
 
                                 <strong

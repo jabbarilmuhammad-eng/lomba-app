@@ -471,7 +471,7 @@ function UploadView({
                             lineHeight: 1.7,
                         }}
                     >
-                        Bank Syariah Indonesia (BSI): {ACCOUNT_NUMBER}
+                        Bank Rakyat Indonesia (BRI): {ACCOUNT_NUMBER}
                     </div>
 
                     <strong
